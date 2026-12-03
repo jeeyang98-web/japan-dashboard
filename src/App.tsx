@@ -1051,6 +1051,8 @@ function buildProductMarketData(monthly: Record<string, ProductRow[]>) {
     } as Series,
     monthly: mergedMonthly,
     cumulative: sumProductRows(monthKeys.flatMap((k) => monthly[k] || []), 10),
+    // 누적 상품 순위 표는 월별 표처럼 전체 순위를 보여준다 (TOP 10 차트만 10개로 자름).
+    cumulativeAll: allTotals,
   };
 }
 function buildDailyLineSeries(sources: (DailyLineQty | undefined)[], limit = 5): Series | undefined {
@@ -1509,7 +1511,7 @@ function Product({ d, m }: { d: DashboardData | null; m: number }) {
         {cumulativeTableMode === "라인별" ? (
           <DataTable
             title="누적 상품 순위"
-            rows={productDataByMarket[cumulativeTableMarket]?.cumulative?.map((v, i) => ({
+            rows={productDataByMarket[cumulativeTableMarket]?.cumulativeAll?.map((v, i) => ({
               rank: i + 1,
               product: v.name,
               quantity: v.quantity,
