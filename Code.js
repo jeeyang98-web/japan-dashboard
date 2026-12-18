@@ -987,7 +987,7 @@ function getKrDailyLineQtyByMonth_(month, sheet, meta) {
     const series = {};
     const bySku = {}; // { 라인명: { 제품명(SKU): [일별 수량] } } - Product 페이지 드릴다운용
     data.forEach(function (row) {
-      const name = String(row[4] || "").trim(); // E열: 라인명
+      const name = resolveKrLineName_(row[4], row[5]); // E열: 라인명 (수식 오류면 F열 제품명으로 보정)
       if (!name) return;
       const sku = String(row[5] || "").trim() || name; // F열: 제품명(SKU) - 비어있으면 라인명으로 대체
       if (!series[name]) series[name] = new Array(dayCols.length).fill(0);
@@ -1430,7 +1430,7 @@ function readJpProductSheetRaw_() {
   let lastLine = "";
   const lines = lineLabels.map(function (label, i) {
     if (label) lastLine = label;
-    return normalizeJpLineName_(lastLine || names[i]);
+    return normalizeJpLineName_(lastLine || names[i], names[i]);
   });
 
   return { meta: meta, qtyValues: qtyValues, names: names, lines: lines };
@@ -1439,9 +1439,39 @@ function readJpProductSheetRaw_() {
 // "상품별 매출" 시트(JP)에서 같은 상품이 다른 라인명으로 적혀 있어 KR
 // 쪽("엔젤릭 새틴 쿠션")과 이름이 달라 TOTAL(KR+JP) 집계 때 합쳐지지 않던
 // 경우를 통일합니다.
-function normalizeJpLineName_(name) {
-  if (name === "엔젤릭 베이스") return "엔젤릭 새틴 쿠션";
-  return name;
+// 1월 탭은 여러 라인을 "베이스(글리머·컨실러)" / "큐브" 하나로 묶어 적었는데,
+// 2월부터는 제품별 라인으로 나눠 적습니다. 1월도 제품명(SKU)을 보고 같은 라인으로 나눕니다.
+var JP_SPLIT_LINES_ = {
+  "베이스(글리머·컨실러)": [["컨실러", "플래시 스팟 컨실러"], ["글리머", "프라이밍 스킨 글리머"]],
+  "큐브": [["스트로빙", "스트로빙 페이스 큐브"], ["이레이징", "이레이징 페이스 큐브"], ["대즐링", "대즐링 페이스 큐브"]]
+};
+
+// 1월 탭 등에서 2월 이후와 다른 이름으로 적힌 라인을 2월 이후 이름으로 통일합니다.
+var JP_LINE_RENAMES_ = {
+  "엔젤릭 베이스": "엔젤릭 새틴 쿠션",
+  "엔젤릭 쿠션(본품·세트)": "엔젤릭 새틴 쿠션",
+  "미니쿠션": "엔젤릭 새틴 쿠션",
+  "블러쉬": "올 오버 페이스 블러쉬",
+  "립 쉐이퍼": "스컬프트 립 쉐이퍼",
+  "스킨 피니셔": "플래시 리플렉팅 스킨 피니셔",
+  "미니 립칠러": "클라우드 립 칠러 미니",
+  "오드밸런스 아이 팔레트": "오드 밸런스 아이 팔레트",
+  "아이브로우 파우더": "페이드 브로우 파우더 듀오",
+  "아이브로우 마스카라": "샤이닝 브로우 컬러 카라",
+  "뷰티툴(브러쉬·스파츌라)": "뷰티툴",
+  "립 슬리핑 부스터": "글레이즈 립 슬리핑 부스터"
+};
+
+function normalizeJpLineName_(name, sku) {
+  var rules = JP_SPLIT_LINES_[name];
+  if (rules) {
+    var skuText = String(sku || "");
+    for (var i = 0; i < rules.length; i++) {
+      if (skuText.indexOf(rules[i][0]) !== -1) return rules[i][1];
+    }
+    return name;
+  }
+  return JP_LINE_RENAMES_[name] || name;
 }
 
 function getJpDailyLineQtyByMonth_(month, raw) {
@@ -1519,6 +1549,23 @@ function getJpMonthlyProductRows_(raw) {
   return result;
 }
 
+// KR 상품 시트 E열(라인명)은 수식이라, 매핑 표에 아직 없는 신규 SKU는 "#N/A"
+// 같은 오류값이 나와 대시보드에 "#N/A"라는 라인으로 잡힙니다. 오류값이면 F열
+// 제품명(SKU)이 아래 접두어로 시작하는지 보고 라인을 대신 정합니다.
+var KR_LINE_BY_SKU_PREFIX_ = [
+  ["올 오버 페이스 블러쉬", "올 오버 페이스 블러쉬"] // 듀오(뱃/로/릿/젬) 포함
+];
+
+function resolveKrLineName_(lineCell, skuCell) {
+  var line = String(lineCell || "").trim();
+  if (!line) return "";
+  if (line.charAt(0) !== "#") return line;
+  var sku = String(skuCell || "").trim();
+  for (var i = 0; i < KR_LINE_BY_SKU_PREFIX_.length; i++) {
+    if (sku.indexOf(KR_LINE_BY_SKU_PREFIX_[i][0]) === 0) return KR_LINE_BY_SKU_PREFIX_[i][1];
+  }
+  return "미분류";
+}
 var KR_PRODUCT_SHEET_GID_ = 1369904776;
 
 /**
@@ -1562,7 +1609,7 @@ function getKrLineProductRows_(sheet, meta) {
   const order = [];
 
   data.forEach(function (row) {
-    const name = String(row[4] || "").trim(); // E열: 라인명
+    const name = resolveKrLineName_(row[4], row[5]); // E열: 라인명 (수식 오류면 F열 제품명으로 보정)
     if (!name) return;
 
     if (!byName[name]) {
@@ -2112,7 +2159,7 @@ function serveDashboardApi_(e) {
 
   try {
     var cache = CacheService.getScriptCache();
-    var cacheKey = "dashboard-api-v25:" + api + ":" + month;
+    var cacheKey = "dashboard-api-v29:" + api + ":" + month;
     var skipCache = String(e.parameter.force || "") === "1";
     var cached = skipCache ? null : cache.get(cacheKey);
 
