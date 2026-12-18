@@ -467,11 +467,15 @@ function getProductDailyMeta_(sheet) {
 
   let rowCount = 0;
 
-  nameValues.forEach((row, index) => {
-    if (String(row[0] || "").trim() !== "") {
-      rowCount = index + 1;
-    }
-  });
+  // C열에 "total" 행이 나오면 일별 표는 거기서 끝납니다. 그 아래(86행~)에는
+  // 월별 요약 표(카테고리별 1월~12월·누적)와 누적 순위 표가 따로 있는데, 이걸
+  // 일별 데이터로 읽으면 월 값들이 1/1~1/10 칸에 들어가 1월 판매량이 크게
+  // 부풀려지므로 읽지 않습니다.
+  for (let index = 0; index < nameValues.length; index++) {
+    const label = String(nameValues[index][0] || "").trim();
+    if (label.toLowerCase() === "total") break;
+    if (label !== "") rowCount = index + 1;
+  }
 
   const productSet = new Set();
 
@@ -1430,7 +1434,7 @@ function readJpProductSheetRaw_() {
   let lastLine = "";
   const lines = lineLabels.map(function (label, i) {
     if (label) lastLine = label;
-    return normalizeJpLineName_(lastLine || names[i], names[i]);
+    return normalizeJpLineName_(lastLine || names[i]);
   });
 
   return { meta: meta, qtyValues: qtyValues, names: names, lines: lines };
@@ -1439,39 +1443,9 @@ function readJpProductSheetRaw_() {
 // "상품별 매출" 시트(JP)에서 같은 상품이 다른 라인명으로 적혀 있어 KR
 // 쪽("엔젤릭 새틴 쿠션")과 이름이 달라 TOTAL(KR+JP) 집계 때 합쳐지지 않던
 // 경우를 통일합니다.
-// 1월 탭은 여러 라인을 "베이스(글리머·컨실러)" / "큐브" 하나로 묶어 적었는데,
-// 2월부터는 제품별 라인으로 나눠 적습니다. 1월도 제품명(SKU)을 보고 같은 라인으로 나눕니다.
-var JP_SPLIT_LINES_ = {
-  "베이스(글리머·컨실러)": [["컨실러", "플래시 스팟 컨실러"], ["글리머", "프라이밍 스킨 글리머"]],
-  "큐브": [["스트로빙", "스트로빙 페이스 큐브"], ["이레이징", "이레이징 페이스 큐브"], ["대즐링", "대즐링 페이스 큐브"]]
-};
-
-// 1월 탭 등에서 2월 이후와 다른 이름으로 적힌 라인을 2월 이후 이름으로 통일합니다.
-var JP_LINE_RENAMES_ = {
-  "엔젤릭 베이스": "엔젤릭 새틴 쿠션",
-  "엔젤릭 쿠션(본품·세트)": "엔젤릭 새틴 쿠션",
-  "미니쿠션": "엔젤릭 새틴 쿠션",
-  "블러쉬": "올 오버 페이스 블러쉬",
-  "립 쉐이퍼": "스컬프트 립 쉐이퍼",
-  "스킨 피니셔": "플래시 리플렉팅 스킨 피니셔",
-  "미니 립칠러": "클라우드 립 칠러 미니",
-  "오드밸런스 아이 팔레트": "오드 밸런스 아이 팔레트",
-  "아이브로우 파우더": "페이드 브로우 파우더 듀오",
-  "아이브로우 마스카라": "샤이닝 브로우 컬러 카라",
-  "뷰티툴(브러쉬·스파츌라)": "뷰티툴",
-  "립 슬리핑 부스터": "글레이즈 립 슬리핑 부스터"
-};
-
-function normalizeJpLineName_(name, sku) {
-  var rules = JP_SPLIT_LINES_[name];
-  if (rules) {
-    var skuText = String(sku || "");
-    for (var i = 0; i < rules.length; i++) {
-      if (skuText.indexOf(rules[i][0]) !== -1) return rules[i][1];
-    }
-    return name;
-  }
-  return JP_LINE_RENAMES_[name] || name;
+function normalizeJpLineName_(name) {
+  if (name === "엔젤릭 베이스") return "엔젤릭 새틴 쿠션";
+  return name;
 }
 
 function getJpDailyLineQtyByMonth_(month, raw) {
@@ -2159,7 +2133,7 @@ function serveDashboardApi_(e) {
 
   try {
     var cache = CacheService.getScriptCache();
-    var cacheKey = "dashboard-api-v29:" + api + ":" + month;
+    var cacheKey = "dashboard-api-v30:" + api + ":" + month;
     var skipCache = String(e.parameter.force || "") === "1";
     var cached = skipCache ? null : cache.get(cacheKey);
 
@@ -2560,3 +2534,4 @@ function installSupabaseSyncTrigger_() {
 
   Logger.log("Supabase sync triggers installed.");
 }
+
