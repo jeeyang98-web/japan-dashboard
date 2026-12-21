@@ -1,4 +1,4 @@
-import {Bar,Line} from 'react-chartjs-2';import {Chart as ChartJS,CategoryScale,LinearScale,BarElement,PointElement,LineElement,Tooltip,Legend,Filler} from 'chart.js';import type {Series} from './types';import type {ReactNode} from 'react';import {useEffect,useRef,useState} from 'react';import {createPortal} from 'react-dom';import {Filter} from 'lucide-react';
+import {Bar,Line} from 'react-chartjs-2';import {Chart as ChartJS,CategoryScale,LinearScale,BarElement,PointElement,LineElement,Tooltip,Legend,Filler} from 'chart.js';import type {Series} from './types';import type {ReactNode} from 'react';import {useEffect,useLayoutEffect,useRef,useState} from 'react';import {createPortal} from 'react-dom';import {Filter} from 'lucide-react';
 ChartJS.register(CategoryScale,LinearScale,BarElement,PointElement,LineElement,Tooltip,Legend,Filler);
 export const money=(n=0,c:'KRW'|'JPY'='KRW')=>new Intl.NumberFormat(c==='KRW'?'ko-KR':'ja-JP',{style:'currency',currency:c,maximumFractionDigits:0}).format(n);
 export function KPI({label,value,note,accent}:{label:string;value:string;note?:string;accent?:boolean}){return <article className="kpi"><span>{label}</span><strong className={accent?'kpi-accent':''}>{value}</strong>{note&&<small>{note}</small>}</article>}
@@ -29,9 +29,20 @@ function ColumnFilterHeader({label,options,selected,onChange}:{label:string;opti
   const [pos,setPos]=useState({top:0,left:0});
   const thRef=useRef<HTMLTableCellElement>(null);
   const popRef=useRef<HTMLDivElement>(null);
-  useEffect(()=>{
-    if(open)setQuery('');
-  },[open]);
+  const heightRef=useRef(0);
+  const filtered=options.filter(o=>o.toLowerCase().includes(query.toLowerCase()));
+  // 기본은 헤더 바로 아래. 화면 아래로 잘릴 상황이면 전체가 보일 만큼 위로 올린다.
+  // 검색으로 목록이 줄어도 검색창이 움직이지 않도록, 열린 뒤 가장 컸던 높이를 기준으로 한다.
+  const place=()=>{
+    const rect=thRef.current?.getBoundingClientRect();
+    if(!rect||!popRef.current)return;
+    heightRef.current=Math.max(heightRef.current,popRef.current.offsetHeight);
+    const maxTop=Math.max(8,window.innerHeight-heightRef.current-8);
+    setPos({top:Math.min(rect.bottom+4,maxTop),left:rect.left});
+  };
+  useLayoutEffect(()=>{
+    if(open)place();
+  },[open,filtered.length]);
   useEffect(()=>{
     if(!open)return;
     const onOutside=(e:MouseEvent)=>{
@@ -41,13 +52,10 @@ function ColumnFilterHeader({label,options,selected,onChange}:{label:string;opti
     };
     // 체크박스 목록 자체의 스크롤이나 뒤쪽 페이지 스크롤 둘 다 팝오버를 닫지
     // 않고, th 위치를 다시 재서 페이지 스크롤을 따라가게만 한다.
-    const onScroll=()=>{
-      const rect=thRef.current?.getBoundingClientRect();
-      if(rect)setPos({top:rect.bottom+4,left:rect.left});
-    };
     document.addEventListener('mousedown',onOutside);
-    window.addEventListener('scroll',onScroll,true);
-    return ()=>{document.removeEventListener('mousedown',onOutside);window.removeEventListener('scroll',onScroll,true);};
+    window.addEventListener('scroll',place,true);
+    window.addEventListener('resize',place);
+    return ()=>{document.removeEventListener('mousedown',onOutside);window.removeEventListener('scroll',place,true);window.removeEventListener('resize',place);};
   },[open]);
   const active=selected!==null;
   const isChecked=(v:string)=>selected===null||selected.has(v);
@@ -56,10 +64,9 @@ function ColumnFilterHeader({label,options,selected,onChange}:{label:string;opti
     if(next.has(v))next.delete(v);else next.add(v);
     onChange(next.size===options.length?null:next);
   };
-  const filtered=options.filter(o=>o.toLowerCase().includes(query.toLowerCase()));
   const openPopover=()=>{
-    const rect=thRef.current?.getBoundingClientRect();
-    if(rect)setPos({top:rect.bottom+4,left:rect.left});
+    heightRef.current=0;
+    setQuery('');
     setOpen(o=>!o);
   };
   return (
