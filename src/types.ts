@@ -47,7 +47,7 @@ export type DashboardData = {
       platforms: string[];
       targets: Record<string, number[]>;
       sales: Record<string, number[]>;
-      sellOut?: Record<string, number[]>; targetSource?: string;
+      sellOut?: Record<string, number[]>; targetSource?: string; targetFromSales?: string[];
     };
   };
   global?: {

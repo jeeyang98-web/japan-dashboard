@@ -740,6 +740,9 @@ function Executive({
           <h3>플랫폼별 목표매출 · 실매출 상세</h3>
           <p className="detail-caption">
             {x.channelTargets.targetSource ? `목표는 전략 시트 "${x.channelTargets.targetSource}" 탭의 연초 목표` : '목표는 월마감 시트의 "국내 채널별 목표 대비 달성율" 섹션'}, 실매출은 일별매출 시트 기준입니다.
+            {x.channelTargets.targetFromSales?.length
+              ? ` 연초 목표가 없는 채널(${x.channelTargets.targetFromSales.join(", ")})은 목표를 실매출과 같게 표시하고, 국내 합계 목표에는 넣지 않습니다.`
+              : ""}
             {x.channelTargets.sellOut && " 올리브영·글아몰은 셀인 기준(전략 시트의 마감 금액)이고, 셀아웃은 참고용이라 달성률과 합계에 넣지 않습니다."}
             {sellInMissing.length > 0 && ` * ${missingNote(sellInMissing)}`}
           </p>
