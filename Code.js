@@ -1129,7 +1129,7 @@ function getKrMonthlyClose_() {
   // 값을 모든 달에 씁니다 (위 함수 docstring 참고).
   // 매출/구매건수 둘 다 같은 "일별매출" 시트를 읽으므로 한 번만 읽어서 공유합니다.
   const dailySheetRaw = readKrDailySheetRaw_();
-  // 단, 올리브영/글아몰은 셀아웃을 빼고 월마감의 셀인 매출로 바꿔 넣습니다.
+  // 단, 올리브영/글아몰은 셀아웃을 빼고 셀인 매출로 바꿔 넣습니다.
   const dailyTotals = getKrMonthlyRevenueFromDailyLog_(dailySheetRaw);
   const dailyChannels = getKrChannelRevenueByMonth_(dailySheetRaw);
   const sellIn = getKrSellInByMonth_();
@@ -1173,19 +1173,62 @@ var KR_CHANNEL_TARGET_COLS_ = [
 ];
 
 // 매출을 셀인 기준으로 보여주는 채널. dailyKey는 "일별매출" 시트의 셀아웃
-// 채널명, salesCol은 "월마감" 섹션 2의 셀인 매출액 열(1-indexed).
+// 채널명, salesCol은 "월마감" 섹션 2의 셀인 매출액 열(1-indexed). salesCol이
+// 없는 올리브영은 전략 시트에서 읽는다(getOliveYoungSellIn_).
 var KR_SELL_IN_CHANNELS_ = [
   { name: "글아몰(SELL-IN)", dailyKey: "글아몰", salesCol: 19 },
-  { name: "올리브영(SELL-IN)", dailyKey: "올리브영\n(SELL-OUT)", salesCol: 27 }
+  { name: "올리브영(SELL-IN)", dailyKey: "올리브영\n(SELL-OUT)" }
 ];
 
-/** "월마감" 섹션 2에서 셀인 채널의 월별 매출액({채널명: [1월, ..., 12월]})을 읽습니다. */
+const STRATEGY_SPREADSHEET_ID = "1_B7NQDdQdmaEyT-DFObDj9hMkwjHuqDulIq9UD034SA";
+let _oliveYoungSellInCache_ = null;
+
+/**
+ * "전략) 목표 & 손익 & 채널" 시트의 "26년 매출 목표 달성 현황_VER.N(yymmdd)" 탭에서
+ * 올리브영 셀인(VAT 제외) 12개월치를 읽습니다. 매달 새 버전 탭이 추가되므로
+ * 숨기지 않은 탭 중 날짜가 가장 최근인 것을 씁니다.
+ * 이 행에는 마감 전 달의 예상치도 섞여 있어서(예: 650,000,000), 아직 끝나지 않은
+ * 달과 1천만 원 단위로 떨어지는 값은 실적으로 보지 않고 0(미집계)으로 둡니다.
+ */
+function getOliveYoungSellIn_() {
+  if (_oliveYoungSellInCache_) return _oliveYoungSellInCache_;
+
+  let sheet = null;
+  let latest = "";
+  SpreadsheetApp.openById(STRATEGY_SPREADSHEET_ID).getSheets().forEach(s => {
+    const match = s.getName().match(/^26년 매출 목표 달성 현황_VER\.\d+\((\d{6})/);
+    if (match && !s.isSheetHidden() && match[1] > latest) {
+      latest = match[1];
+      sheet = s;
+    }
+  });
+  if (!sheet) throw new Error("전략 시트에서 '26년 매출 목표 달성 현황' 탭을 찾지 못했습니다.");
+
+  const values = sheet.getRange(1, 1, 30, 20).getValues();
+  const header = values.find(row => String(row[0]).trim() === "구분");
+  const row = values.find(r => String(r[0]).indexOf("올리브영") !== -1 && String(r[1]).indexOf("셀인") !== -1);
+  if (!header || !row) throw new Error("전략 시트에서 올리브영 셀인 행을 찾지 못했습니다.");
+
+  const now = Utilities.formatDate(new Date(), "Asia/Seoul", "yyyyMM");
+  const monthly = [];
+  for (let m = 1; m <= 12; m++) {
+    const value = Number(row[header.findIndex(h => String(h).trim() === m + "월")]) || 0;
+    const closed = "2026" + ("0" + m).slice(-2) < now;
+    monthly.push(closed && value % 10000000 !== 0 ? Math.round(value) : 0);
+  }
+  _oliveYoungSellInCache_ = { monthly: monthly, tab: sheet.getName(), gid: sheet.getSheetId() };
+  return _oliveYoungSellInCache_;
+}
+
+/** 셀인 채널의 월별 매출액({채널명: [1월, ..., 12월]})을 읽습니다. */
 function getKrSellInByMonth_() {
   const sheet = requireSheet_(getKrSpreadsheet_(), "월마감");
   const raw = sheet.getRange(24, 1, 12, 41).getDisplayValues();
   const result = {};
   KR_SELL_IN_CHANNELS_.forEach(c => {
-    result[c.name] = raw.map(row => toNumber_(row[c.salesCol - 1]));
+    result[c.name] = c.salesCol
+      ? raw.map(row => toNumber_(row[c.salesCol - 1]))
+      : getOliveYoungSellIn_().monthly;
   });
   return result;
 }
@@ -1813,6 +1856,7 @@ function getKoreaFunnelData(month) {
   });
   const channelTargets = getKrChannelTargetsByMonth_(channelRevenueSellIn);
   channelTargets.sellOut = sellOut;
+  channelTargets.sellInSource = { tab: getOliveYoungSellIn_().tab, gid: getOliveYoungSellIn_().gid };
 
   return {
     month: month,
@@ -2182,7 +2226,7 @@ function serveDashboardApi_(e) {
 
   try {
     var cache = CacheService.getScriptCache();
-    var cacheKey = "dashboard-api-v31:" + api + ":" + month;
+    var cacheKey = "dashboard-api-v32:" + api + ":" + month;
     var skipCache = String(e.parameter.force || "") === "1";
     var cached = skipCache ? null : cache.get(cacheKey);
 
