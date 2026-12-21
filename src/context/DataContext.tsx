@@ -38,7 +38,7 @@ function normalize(bundle: DashboardApiBundle): DashboardData {
       monthlyJpKrw: rows(
         pick(t, "monthlyJpKrw", "jpMonthlySalesKrw", "jpSalesConvertedKrw"),
       ),
-      krSellInMissing: rows(pick(t, "krSellInMissing")),
+      krSellInMissing: pick(t, "krSellInMissing"),
       targets: rows(pick(t, "targets", "monthlyTargets", "totalTargets")),
       ordersKr: rows(pick(t, "ordersKr", "krMonthlyOrders")),
       ordersJp: rows(pick(t, "ordersJp", "jpMonthlyOrders")),

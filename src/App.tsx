@@ -240,6 +240,7 @@ function Total({ d, m }: { d: DashboardData | null; m: number }) {
     globalTargets = d?.global?.monthlyTotalTargets || [],
     total = kr + jp + (globalMonthlySales[m - 1] || 0),
     krMissing = t?.krSellInMissing || [],
+    krBasis = t?.krSellInMissing ? "국내 셀인 기준" : "KRW",
     missingThisMonth = krMissing.includes(m),
     missingYtd = krMissing.some((v) => v <= m);
 
@@ -352,13 +353,13 @@ function Total({ d, m }: { d: DashboardData | null; m: number }) {
         <a className="source-link" href="https://share.google/kB3LrSbGm3er9v5vB" target="_blank" rel="noreferrer">JPY/KRW 환율</a>
       </section>
       <div className="kpis grid-4">
-        <KPI label="월매출" value={money(total)} note={`${m}월 · 국내 셀인 기준${missingThisMonth ? " · 올리브영 제외(셀인 미집계)" : ""}`} accent />
+        <KPI label="월매출" value={money(total)} note={`${m}월 · ${krBasis}${missingThisMonth ? " · 올리브영 제외(셀인 미집계)" : ""}`} accent />
         <KPI label="월 목표매출" value={money(combinedTargets[m - 1] || 0)} note="KR + 환산 JP" />
         <KPI
           label="통합 월 목표 달성률"
           value={`${combinedTargets[m - 1] ? ((total / combinedTargets[m - 1]) * 100).toFixed(1) : "0.0"}%`}
         />
-        <KPI label="연간 누계 매출" value={money(ytdSales)} note={`1월~${m}월 · 국내 셀인 기준${missingYtd ? " · 올리브영 미집계 월 있음" : ""}`} />
+        <KPI label="연간 누계 매출" value={money(ytdSales)} note={`1월~${m}월 · ${krBasis}${missingYtd ? " · 올리브영 미집계 월 있음" : ""}`} />
       </div>
       <div className="grid">
         <ChartCard
@@ -418,7 +419,7 @@ function Total({ d, m }: { d: DashboardData | null; m: number }) {
         <ChartCard title={`${m}월 상품별 판매 수 · TOTAL`} series={productSeries(totalProductRows)} />
         <section className="card wide detail-table">
           <h3>월별 목표매출 · 실매출 상세</h3>
-          <p className="detail-caption">국내는 셀인 기준(올리브영·글아몰은 월마감 셀인, 나머지 채널은 일별매출), 일본은 매출내역 엔화 금액을 월별 JPY→KRW 환율로 환산한 값입니다. {krMissing.length > 0 && `* ${missingNote(krMissing)}`}</p>
+          <p className="detail-caption">{t?.krSellInMissing ? "국내는 셀인 기준(올리브영은 전략 시트, 글아몰은 월마감 시트의 셀인, 나머지 채널은 일별매출)" : "국내는 일별매출 시트 기준"}, 일본은 매출내역 엔화 금액을 월별 JPY→KRW 환율로 환산한 값입니다. {krMissing.length > 0 && `* ${missingNote(krMissing)}`}</p>
           <div className="table-wrap">
             <table>
               <thead>
@@ -548,7 +549,7 @@ function Executive({
     daysInMonth = new Date(2026, m, 0).getDate(),
     dailyAvg = sales / daysInMonth,
     sellInMissing = (market === "KR" && d?.kr?.sellInMissing) || [],
-    basis = market === "KR" ? " · 셀인 기준" : "";
+    basis = market === "KR" && d?.total?.krSellInMissing ? " · 셀인 기준" : "";
   const dailyFunnelForMonth =
     market === "JP" ? x?.dailyFunnel?.filter((r) => Number(r.date.slice(5, 7)) === m) : undefined;
   const liveFunnel = dailyFunnelForMonth?.length
@@ -661,7 +662,7 @@ function Executive({
           title={`일별 매출 추이${market === "KR" ? " · 셀아웃 기준" : ""}`}
           series={x?.dailyByMonth?.[String(m)]}
           kind="line"
-          caption={market === "KR" ? "실제 판매 트래킹용입니다. 월 매출(셀인 기준)과 합계가 다를 수 있습니다." : undefined}
+          caption={basis ? "실제 판매 트래킹용입니다. 월 매출(셀인 기준)과 합계가 다를 수 있습니다." : undefined}
         />
         <ChartCard
           title="라인별 판매량 TOP 5"
@@ -738,7 +739,8 @@ function Executive({
         <section className="card wide detail-table">
           <h3>플랫폼별 목표매출 · 실매출 상세</h3>
           <p className="detail-caption">
-            목표는 월마감 시트의 "국내 채널별 목표 대비 달성율" 섹션, 실매출은 일별매출 시트 기준입니다. 올리브영·글아몰은 목표와 실매출 모두 월마감 시트의 셀인 기준이고, 셀아웃은 참고용이라 달성률과 합계에 넣지 않습니다.
+            목표는 월마감 시트의 "국내 채널별 목표 대비 달성율" 섹션, 실매출은 일별매출 시트 기준입니다.
+            {x.channelTargets.sellOut && " 올리브영·글아몰은 셀인 기준(올리브영은 전략 시트의 마감 금액, 글아몰은 월마감 시트)이고, 셀아웃은 참고용이라 달성률과 합계에 넣지 않습니다."}
             {sellInMissing.length > 0 && ` * ${missingNote(sellInMissing)}`}
           </p>
           <div className="table-wrap">

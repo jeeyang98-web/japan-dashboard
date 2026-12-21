@@ -21,6 +21,7 @@ export type DashboardData = {
   exchangeRates?: Record<string, number>;
   total?: {
     monthlyKr: number[];
+    // 값이 있으면 monthlyKr이 셀인 기준이라는 뜻(예전 캐시에는 없음)
     krSellInMissing?: number[];
     monthlyJpJpy: number[];
     monthlyJpKrw?: number[];
