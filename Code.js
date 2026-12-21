@@ -645,6 +645,7 @@ function getTotalBusinessData(month) {
     monthlyJpKrw: monthlyJpKrw,
     exchangeRates: exchangeRates,
     krTargets: krClose.krTargets,
+    krSellInMissing: krClose.sellInMissing,
     targets: krClose.krTargets,
     krUnits: krClose.krUnits,
     channels: channels,
@@ -1128,7 +1129,14 @@ function getKrMonthlyClose_() {
   // 값을 모든 달에 씁니다 (위 함수 docstring 참고).
   // 매출/구매건수 둘 다 같은 "일별매출" 시트를 읽으므로 한 번만 읽어서 공유합니다.
   const dailySheetRaw = readKrDailySheetRaw_();
-  const monthlyKr = getKrMonthlyRevenueFromDailyLog_(dailySheetRaw);
+  // 단, 올리브영/글아몰은 셀아웃을 빼고 월마감의 셀인 매출로 바꿔 넣습니다.
+  const dailyTotals = getKrMonthlyRevenueFromDailyLog_(dailySheetRaw);
+  const dailyChannels = getKrChannelRevenueByMonth_(dailySheetRaw);
+  const sellIn = getKrSellInByMonth_();
+  const monthlyKr = dailyTotals.map((total, i) =>
+    KR_SELL_IN_CHANNELS_.reduce((sum, c) =>
+      sum - ((dailyChannels[c.dailyKey] || [])[i] || 0) + sellIn[c.name][i], total)
+  );
 
   // "월마감" 시트에는 판매수량 자체가 없어서, "일별매출" 시트의 1월부터의
   // 일자별 로그를 월별로 합산해 12개월 전체를 채웁니다.
@@ -1139,6 +1147,7 @@ function getKrMonthlyClose_() {
     impliedRate: impliedRate,
     krTargets: krTargets,
     krUnits: krUnits,
+    sellInMissing: getKrSellInMissingMonths_(sellIn, dailyChannels),
     monthlyJpQoo10Krw: monthlyJpQoo10Krw,
     monthlyJpOtherKrw: monthlyJpOtherKrw
   };
@@ -1146,29 +1155,58 @@ function getKrMonthlyClose_() {
 
 // "월마감" 시트 "2. 국내 채널별 목표 대비 달성율" 섹션(row24~35, 1월~12월)의
 // 채널별 목표 열 위치(1-indexed) - 목표는 이 섹션에만 있어서 여기서 읽는다.
-// revenueKey는 getKrChannelRevenueByMonth_()(= "채널별 월별 매출 추이"
-// 차트가 쓰는 것과 같은 객체)의 키로, 실매출은 거기서 가져와 맞춘다 - 이
-// 섹션 자체의 매출액 열은 SELL-IN 집계라 그 차트(SELL-OUT/일별매출 기준)와
-// 숫자가 달라서 쓰지 않는다. "기타 채널"은 목표가 없어 targetCol을 0으로 둠.
+// revenueKey는 getKoreaFunnelData()의 channelRevenueSellIn(= "채널별 월별 매출
+// 추이" 차트의 셀인 보기와 같은 객체)의 키로, 실매출은 거기서 가져와 맞춘다. 글아몰/
+// 올리브영은 목표와 실매출 모두 셀인 기준이다(KR_SELL_IN_CHANNELS_).
+// "기타 채널"은 목표가 없어 targetCol을 0으로 둠.
 var KR_CHANNEL_TARGET_COLS_ = [
   { name: "자사몰(cafe24)", targetCol: 2, revenueKey: "자사몰(cafe24)" },
   { name: "네이버 스마트스토어", targetCol: 6, revenueKey: "네이버 스마트스토어" },
   { name: "29CM", targetCol: 10, revenueKey: "29CM" },
   { name: "카카오 선물하기", targetCol: 14, revenueKey: "카카오 선물하기" },
-  { name: "글아몰", targetCol: 18, revenueKey: "글아몰" },
+  { name: "글아몰(SELL-IN)", targetCol: 18, revenueKey: "글아몰(SELL-IN)" },
   { name: "아모레 (성수/부산/용산)", targetCol: 22, revenueKey: "아모레 (성수/부산/용산)" },
-  { name: "올리브영(SELL-OUT)", targetCol: 26, revenueKey: "올리브영\n(SELL-OUT)" },
+  { name: "올리브영(SELL-IN)", targetCol: 26, revenueKey: "올리브영(SELL-IN)" },
   { name: "CJ ENM", targetCol: 30, revenueKey: "CJ ENM" },
   { name: "시코르", targetCol: 34, revenueKey: "시코르" },
   { name: "기타", targetCol: 0, revenueKey: "기타" }
 ];
 
+// 매출을 셀인 기준으로 보여주는 채널. dailyKey는 "일별매출" 시트의 셀아웃
+// 채널명, salesCol은 "월마감" 섹션 2의 셀인 매출액 열(1-indexed).
+var KR_SELL_IN_CHANNELS_ = [
+  { name: "글아몰(SELL-IN)", dailyKey: "글아몰", salesCol: 19 },
+  { name: "올리브영(SELL-IN)", dailyKey: "올리브영\n(SELL-OUT)", salesCol: 27 }
+];
+
+/** "월마감" 섹션 2에서 셀인 채널의 월별 매출액({채널명: [1월, ..., 12월]})을 읽습니다. */
+function getKrSellInByMonth_() {
+  const sheet = requireSheet_(getKrSpreadsheet_(), "월마감");
+  const raw = sheet.getRange(24, 1, 12, 41).getDisplayValues();
+  const result = {};
+  KR_SELL_IN_CHANNELS_.forEach(c => {
+    result[c.name] = raw.map(row => toNumber_(row[c.salesCol - 1]));
+  });
+  return result;
+}
+
+/**
+ * 올리브영 셀아웃은 있는데 셀인이 아직 안 적힌 달(1~12) 목록. 글아몰은 셀인이
+ * 없는 달이 정상이라(납품이 있는 달에만 발생) 미집계로 보지 않습니다.
+ */
+function getKrSellInMissingMonths_(sellIn, dailyChannels) {
+  const oliveYoung = KR_SELL_IN_CHANNELS_.find(c => c.name === "올리브영(SELL-IN)");
+  const sellOut = dailyChannels[oliveYoung.dailyKey] || [];
+  return sellIn[oliveYoung.name]
+    .map((v, i) => (!v && sellOut[i] > 0 ? i + 1 : 0))
+    .filter(Boolean);
+}
+
 /**
  * KR Executive의 "플랫폼별 목표매출 · 실매출" 상세 표용. 목표는 "월마감"의
  * "2. 국내 채널별 목표 대비 달성율" 섹션(목표가 있는 유일한 곳)에서 읽고,
- * 실매출은 getKoreaFunnelData()가 "채널별 월별 매출 추이" 차트에 쓰는 것과
- * 같은 channelRevenue 객체에서 그대로 가져와(호출부에서 전달) 그 차트와
- * 숫자가 어긋나지 않게 합니다. "국내 합계"는 위 채널들의 목표/실매출 합.
+ * 실매출은 getKoreaFunnelData()의 channelRevenueSellIn을 그대로 받아 "채널별
+ * 월별 매출 추이" 차트의 셀인 보기와 숫자가 어긋나지 않게 합니다. "국내 합계"는 위 채널들의 목표/실매출 합.
  * GLOBAL Executive의 getGlobalPlatformData와 같은 {platforms, targets,
  * sales} 모양으로 반환해 같은 표 컴포넌트를 재사용합니다.
  */
@@ -1763,9 +1801,18 @@ function getKoreaFunnelData(month) {
   channelRevenue["쇼피"] = getKrShopeeMonthlyKrw_(dailyRaw);
 
   // KR Executive의 "플랫폼별 목표매출 · 실매출" 상세 표용 - 목표는 "월마감"
-  // 채널별 목표 대비 달성율 섹션에서, 실매출은 위 channelRevenue(=이
-  // 페이지의 "채널별 월별 매출 추이" 차트와 같은 값)에서 가져옵니다.
-  const channelTargets = getKrChannelTargetsByMonth_(channelRevenue);
+  // 채널별 목표 대비 달성율 섹션에서 가져옵니다.
+  // 실매출은 셀인 기준이고, 셀아웃은 참고용으로 sellOut에 따로 담습니다.
+  const sellIn = getKrSellInByMonth_();
+  const channelRevenueSellIn = Object.assign({}, channelRevenue);
+  const sellOut = {};
+  KR_SELL_IN_CHANNELS_.forEach(c => {
+    sellOut[c.name] = channelRevenue[c.dailyKey] || new Array(12).fill(0);
+    delete channelRevenueSellIn[c.dailyKey];
+    channelRevenueSellIn[c.name] = sellIn[c.name];
+  });
+  const channelTargets = getKrChannelTargetsByMonth_(channelRevenueSellIn);
+  channelTargets.sellOut = sellOut;
 
   return {
     month: month,
@@ -1773,7 +1820,9 @@ function getKoreaFunnelData(month) {
     orders: ordersByMonth,
     funnel: funnel,
     dailyByMonth: getKrDailySalesByMonth_(dailyRaw),
-    channelRevenue: channelRevenue,
+    channelRevenue: channelRevenue, // 셀아웃 기준
+    channelRevenueSellIn: channelRevenueSellIn,
+    sellInMissing: getKrSellInMissingMonths_(sellIn, channelRevenue),
     channelTargets: channelTargets
   };
 }
@@ -2133,7 +2182,7 @@ function serveDashboardApi_(e) {
 
   try {
     var cache = CacheService.getScriptCache();
-    var cacheKey = "dashboard-api-v30:" + api + ":" + month;
+    var cacheKey = "dashboard-api-v31:" + api + ":" + month;
     var skipCache = String(e.parameter.force || "") === "1";
     var cached = skipCache ? null : cache.get(cacheKey);
 
