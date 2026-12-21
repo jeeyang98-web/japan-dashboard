@@ -419,7 +419,7 @@ function Total({ d, m }: { d: DashboardData | null; m: number }) {
         <ChartCard title={`${m}월 상품별 판매 수 · TOTAL`} series={productSeries(totalProductRows)} />
         <section className="card wide detail-table">
           <h3>월별 목표매출 · 실매출 상세</h3>
-          <p className="detail-caption">{t?.krSellInMissing ? "국내는 셀인 기준(올리브영은 전략 시트, 글아몰은 월마감 시트의 셀인, 나머지 채널은 일별매출)" : "국내는 일별매출 시트 기준"}, 일본은 매출내역 엔화 금액을 월별 JPY→KRW 환율로 환산한 값입니다. {krMissing.length > 0 && `* ${missingNote(krMissing)}`}</p>
+          <p className="detail-caption">{t?.krSellInMissing ? "국내는 셀인 기준(올리브영·글아몰은 전략 시트의 셀인, 나머지 채널은 일별매출)" : "국내는 일별매출 시트 기준"}, 일본은 매출내역 엔화 금액을 월별 JPY→KRW 환율로 환산한 값입니다. {krMissing.length > 0 && `* ${missingNote(krMissing)}`}</p>
           <div className="table-wrap">
             <table>
               <thead>
@@ -739,8 +739,8 @@ function Executive({
         <section className="card wide detail-table">
           <h3>플랫폼별 목표매출 · 실매출 상세</h3>
           <p className="detail-caption">
-            목표는 월마감 시트의 "국내 채널별 목표 대비 달성율" 섹션, 실매출은 일별매출 시트 기준입니다.
-            {x.channelTargets.sellOut && " 올리브영·글아몰은 셀인 기준(올리브영은 전략 시트의 마감 금액, 글아몰은 월마감 시트)이고, 셀아웃은 참고용이라 달성률과 합계에 넣지 않습니다."}
+            {x.channelTargets.targetSource ? `목표는 전략 시트 "${x.channelTargets.targetSource}" 탭의 연초 목표` : '목표는 월마감 시트의 "국내 채널별 목표 대비 달성율" 섹션'}, 실매출은 일별매출 시트 기준입니다.
+            {x.channelTargets.sellOut && " 올리브영·글아몰은 셀인 기준(전략 시트의 마감 금액)이고, 셀아웃은 참고용이라 달성률과 합계에 넣지 않습니다."}
             {sellInMissing.length > 0 && ` * ${missingNote(sellInMissing)}`}
           </p>
           <div className="table-wrap">
@@ -783,8 +783,8 @@ function Executive({
                         <td key={`${name}-sales`}>
                           {notCounted ? "셀인 미집계" : money(s) + (missing && name === "국내 합계" ? " *" : "")}
                         </td>,
-                        <td key={`${name}-rate`} className={notCounted ? "" : r >= 90 ? "rate-good" : "rate-bad"}>
-                          {notCounted ? "—" : `${r.toFixed(1)}%`}
+                        <td key={`${name}-rate`} className={notCounted || !t ? "" : r >= 90 ? "rate-good" : "rate-bad"}>
+                          {notCounted || !t ? "—" : `${r.toFixed(1)}%`}
                         </td>,
                         sellOut && <td key={`${name}-sellout`} className="sell-out-ref">{money(sellOut[i] || 0)}</td>,
                       ];
@@ -803,8 +803,8 @@ function Executive({
                     return [
                       <td key={`${name}-target-total`}>{money(tSum)}</td>,
                       <td key={`${name}-sales-total`}>{money(sSum)}</td>,
-                      <td key={`${name}-rate-total`} className={rSum >= 90 ? "rate-good" : "rate-bad"}>
-                        {rSum.toFixed(1)}%
+                      <td key={`${name}-rate-total`} className={!tSum ? "" : rSum >= 90 ? "rate-good" : "rate-bad"}>
+                        {tSum ? `${rSum.toFixed(1)}%` : "—"}
                       </td>,
                       sellOut && (
                         <td key={`${name}-sellout-total`} className="sell-out-ref">
