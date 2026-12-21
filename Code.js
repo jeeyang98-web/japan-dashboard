@@ -1259,6 +1259,7 @@ function getKrSellInMissingMonths_(sellIn, dailyChannels) {
  */
 function getKrChannelTargetsByMonth_(channelRevenue) {
   const planTargets = getStrategyData_().targets;
+  const targetFromSales = [];
   const platforms = KR_CHANNEL_TARGET_COLS_.map(c => c.name).concat(["국내 합계"]);
   const targets = {};
   const sales = {};
@@ -1266,17 +1267,21 @@ function getKrChannelTargetsByMonth_(channelRevenue) {
   const totalSales = new Array(12).fill(0);
 
   KR_CHANNEL_TARGET_COLS_.forEach(c => {
-    const t = planTargets[c.name];
+    const plan = planTargets[c.name];
     const s = (channelRevenue && channelRevenue[c.revenueKey]) || new Array(12).fill(0);
-    targets[c.name] = t;
+    // 연초 목표가 없는 채널은 목표를 실매출과 같게 표시한다. "국내 합계" 목표는
+    // 매출을 따라 움직이지 않도록 연초 목표만 더한다(krTargets와 같은 값).
+    const hasPlan = plan.some(v => v > 0);
+    if (!hasPlan) targetFromSales.push(c.name);
+    targets[c.name] = hasPlan ? plan : s;
     sales[c.name] = s;
-    t.forEach((v, i) => { totalTargets[i] += v; });
+    plan.forEach((v, i) => { totalTargets[i] += v; });
     s.forEach((v, i) => { totalSales[i] += v; });
   });
   targets["국내 합계"] = totalTargets;
   sales["국내 합계"] = totalSales;
 
-  return { platforms: platforms, targets: targets, sales: sales };
+  return { platforms: platforms, targets: targets, sales: sales, targetFromSales: targetFromSales };
 }
 
 /**
@@ -2228,7 +2233,7 @@ function serveDashboardApi_(e) {
 
   try {
     var cache = CacheService.getScriptCache();
-    var cacheKey = "dashboard-api-v33:" + api + ":" + month;
+    var cacheKey = "dashboard-api-v34:" + api + ":" + month;
     var skipCache = String(e.parameter.force || "") === "1";
     var cached = skipCache ? null : cache.get(cacheKey);
 
