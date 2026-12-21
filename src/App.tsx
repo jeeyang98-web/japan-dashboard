@@ -209,6 +209,10 @@ function PageView({
 const cumulative = (arr: number[]) =>
   arr.reduce<number[]>((acc, v, i) => [...acc, (acc[i - 1] || 0) + v], []);
 
+const OLIVE_YOUNG_SELL_IN = "올리브영(SELL-IN)";
+const missingNote = (missing: number[]) =>
+  missing.length ? `${missing.map((v) => `${v}월`).join(", ")}은 올리브영 셀인 미집계로 국내 합계에서 제외했습니다.` : "";
+
 type Market = "ALL" | "KR" | "JP" | "GLOBAL";
 const MARKET_BUTTON_LABELS: Record<Market, string> = { ALL: "전체", KR: "KR", JP: "JP", GLOBAL: "글로벌" };
 const MARKET_SERIES_LABELS: Record<Market, string> = { ALL: "전체", KR: "국내", JP: "일본", GLOBAL: "글로벌" };
@@ -234,7 +238,10 @@ function Total({ d, m }: { d: DashboardData | null; m: number }) {
     jp = t?.monthlyJpKrw?.[m - 1] ?? (t?.monthlyJpJpy?.[m - 1] || 0) * rate,
     globalMonthlySales = d?.global?.monthlyTotalSales || [],
     globalTargets = d?.global?.monthlyTotalTargets || [],
-    total = kr + jp + (globalMonthlySales[m - 1] || 0);
+    total = kr + jp + (globalMonthlySales[m - 1] || 0),
+    krMissing = t?.krSellInMissing || [],
+    missingThisMonth = krMissing.includes(m),
+    missingYtd = krMissing.some((v) => v <= m);
 
   const krTargets = t?.targets || [];
   // JP 목표는 현재 선택된 월 하나만 라이브 API가 채워주고 나머지 달은 0으로 옵니다
@@ -290,7 +297,7 @@ function Total({ d, m }: { d: DashboardData | null; m: number }) {
       월: label,
       환율: (d?.exchangeRates?.[String(i + 1)] || 0).toFixed(2),
       krTarget: money(krTarget),
-      krSales: money(krSales),
+      krSales: money(krSales) + (krMissing.includes(i + 1) ? " *" : ""),
       krRate,
       jpTargetJpy: money(jpTargetJpy, "JPY"),
       jpSalesJpy: money(jpSalesJpy, "JPY"),
@@ -301,7 +308,7 @@ function Total({ d, m }: { d: DashboardData | null; m: number }) {
       globalSales: money(globalSales),
       globalRate,
       totalTarget: money(rowTotalTarget),
-      totalSales: money(rowTotalSales),
+      totalSales: money(rowTotalSales) + (krMissing.includes(i + 1) ? " *" : ""),
       totalRate,
     };
   });
@@ -345,13 +352,13 @@ function Total({ d, m }: { d: DashboardData | null; m: number }) {
         <a className="source-link" href="https://share.google/kB3LrSbGm3er9v5vB" target="_blank" rel="noreferrer">JPY/KRW 환율</a>
       </section>
       <div className="kpis grid-4">
-        <KPI label="월매출" value={money(total)} note={`${m}월 · KRW`} accent />
+        <KPI label="월매출" value={money(total)} note={`${m}월 · 국내 셀인 기준${missingThisMonth ? " · 올리브영 제외(셀인 미집계)" : ""}`} accent />
         <KPI label="월 목표매출" value={money(combinedTargets[m - 1] || 0)} note="KR + 환산 JP" />
         <KPI
           label="통합 월 목표 달성률"
           value={`${combinedTargets[m - 1] ? ((total / combinedTargets[m - 1]) * 100).toFixed(1) : "0.0"}%`}
         />
-        <KPI label="연간 누계 매출" value={money(ytdSales)} note={`1월~${m}월`} />
+        <KPI label="연간 누계 매출" value={money(ytdSales)} note={`1월~${m}월 · 국내 셀인 기준${missingYtd ? " · 올리브영 미집계 월 있음" : ""}`} />
       </div>
       <div className="grid">
         <ChartCard
@@ -373,11 +380,7 @@ function Total({ d, m }: { d: DashboardData | null; m: number }) {
           stacked={trendMarket === "ALL"}
           actions={marketTabs(trendMarket, setTrendMarket)}
         />
-        <ChartCard
-          title="채널별 월별 매출 추이(매출액+배송비)"
-          series={channelTrendSeries(d?.kr?.channelRevenue)}
-          kind="line"
-        />
+        <ChannelTrendCard kr={d?.kr} />
         <ChartCard
           title={
             ytdMarket === "ALL"
@@ -415,7 +418,7 @@ function Total({ d, m }: { d: DashboardData | null; m: number }) {
         <ChartCard title={`${m}월 상품별 판매 수 · TOTAL`} series={productSeries(totalProductRows)} />
         <section className="card wide detail-table">
           <h3>월별 목표매출 · 실매출 상세</h3>
-          <p className="detail-caption">국내는 월마감 국내 합계, 일본은 매출내역 엔화 금액을 월별 JPY→KRW 환율로 환산한 값입니다.</p>
+          <p className="detail-caption">국내는 셀인 기준(올리브영·글아몰은 월마감 셀인, 나머지 채널은 일별매출), 일본은 매출내역 엔화 금액을 월별 JPY→KRW 환율로 환산한 값입니다. {krMissing.length > 0 && `* ${missingNote(krMissing)}`}</p>
           <div className="table-wrap">
             <table>
               <thead>
@@ -543,7 +546,9 @@ function Executive({
     target = x?.targets?.[m - 1] || 0,
     c = market === "JP" ? "JPY" : "KRW",
     daysInMonth = new Date(2026, m, 0).getDate(),
-    dailyAvg = sales / daysInMonth;
+    dailyAvg = sales / daysInMonth,
+    sellInMissing = (market === "KR" && d?.kr?.sellInMissing) || [],
+    basis = market === "KR" ? " · 셀인 기준" : "";
   const dailyFunnelForMonth =
     market === "JP" ? x?.dailyFunnel?.filter((r) => Number(r.date.slice(5, 7)) === m) : undefined;
   const liveFunnel = dailyFunnelForMonth?.length
@@ -611,7 +616,7 @@ function Executive({
         <KPI
           label="월 매출"
           value={money(sales, c)}
-          note={market === "KR" && m === 8 ? `8월 누계 · ${krSheetData.latestDailyDate} 기준` : `${m}월 기준`}
+          note={`${m}월${basis || " 기준"}${sellInMissing.includes(m) ? " · 올리브영 제외(셀인 미집계)" : ""}`}
           accent
         />
         <KPI label="월 목표" value={money(target, c)} />
@@ -641,7 +646,8 @@ function Executive({
       </div>
       <div className="grid">
         <ChartCard
-          title="연간 월별 매출 추이"
+          title={`연간 월별 매출 추이${basis}`}
+          caption={missingNote(sellInMissing) || undefined}
           series={series(months, [
             {
               label: `${market} sales`,
@@ -652,23 +658,24 @@ function Executive({
           wide
         />
         <ChartCard
-          title="일별 매출 추이"
+          title={`일별 매출 추이${market === "KR" ? " · 셀아웃 기준" : ""}`}
           series={x?.dailyByMonth?.[String(m)]}
           kind="line"
+          caption={market === "KR" ? "실제 판매 트래킹용입니다. 월 매출(셀인 기준)과 합계가 다를 수 있습니다." : undefined}
         />
         <ChartCard
           title="라인별 판매량 TOP 5"
           series={productSeries(x?.products?.[String(m)])}
         />
         <ChartCard
-          title="월 목표 vs 실매출"
+          title={`월 목표 vs 실매출${basis}`}
           series={series(months, [
             { label: "Target", data: x?.targets, color: "#c9c7ff" },
             { label: "Actual", data: x?.monthlySales, color: "#5a4ff3" },
           ])}
         />
         {market === "KR" ? (
-          <ChartCard title="채널별 월별 매출 추이(매출액+배송비)" series={channelTrendSeries(x?.channelRevenue)} kind="line" />
+          <ChannelTrendCard kr={d?.kr} />
         ) : (
           <ChartCard
             title={dailyKpiSeries ? "일별 KPI 추이" : "일별 KPI 추이 · 시트 입력 대기"}
@@ -731,7 +738,8 @@ function Executive({
         <section className="card wide detail-table">
           <h3>플랫폼별 목표매출 · 실매출 상세</h3>
           <p className="detail-caption">
-            목표는 월마감 시트의 "국내 채널별 목표 대비 달성율" 섹션, 실매출은 위 "채널별 월별 매출 추이" 차트와 같은 값(일별매출 시트 기준)입니다.
+            목표는 월마감 시트의 "국내 채널별 목표 대비 달성율" 섹션, 실매출은 일별매출 시트 기준입니다. 올리브영·글아몰은 목표와 실매출 모두 월마감 시트의 셀인 기준이고, 셀아웃은 참고용이라 달성률과 합계에 넣지 않습니다.
+            {sellInMissing.length > 0 && ` * ${missingNote(sellInMissing)}`}
           </p>
           <div className="table-wrap">
             <table>
@@ -739,7 +747,7 @@ function Executive({
                 <tr>
                   <th rowSpan={2}>월</th>
                   {x.channelTargets.platforms.map((name, i) => (
-                    <th key={name} colSpan={3} className={KR_CHANNEL_GROUP_CLASSES[i % KR_CHANNEL_GROUP_CLASSES.length]}>
+                    <th key={name} colSpan={x.channelTargets!.sellOut?.[name] ? 4 : 3} className={KR_CHANNEL_GROUP_CLASSES[i % KR_CHANNEL_GROUP_CLASSES.length]}>
                       {name}
                     </th>
                   ))}
@@ -747,10 +755,12 @@ function Executive({
                 <tr>
                   {x.channelTargets.platforms.flatMap((name, i) => {
                     const cls = KR_CHANNEL_GROUP_CLASSES[i % KR_CHANNEL_GROUP_CLASSES.length];
+                    const hasSellOut = Boolean(x.channelTargets!.sellOut?.[name]);
                     return [
                       <th key={`${name}-target`} className={cls}>목표</th>,
-                      <th key={`${name}-sales`} className={cls}>실매출</th>,
+                      <th key={`${name}-sales`} className={cls}>{hasSellOut ? "실매출(셀인)" : "실매출"}</th>,
                       <th key={`${name}-rate`} className={cls}>달성률</th>,
+                      hasSellOut && <th key={`${name}-sellout`} className={cls}>참고: 셀아웃</th>,
                     ];
                   })}
                 </tr>
@@ -763,12 +773,18 @@ function Executive({
                       const t = x.channelTargets!.targets[name]?.[i] || 0;
                       const s = x.channelTargets!.sales[name]?.[i] || 0;
                       const r = t ? (s / t) * 100 : 0;
+                      const missing = sellInMissing.includes(i + 1);
+                      const notCounted = missing && name === OLIVE_YOUNG_SELL_IN;
+                      const sellOut = x.channelTargets!.sellOut?.[name];
                       return [
                         <td key={`${name}-target`}>{money(t)}</td>,
-                        <td key={`${name}-sales`}>{money(s)}</td>,
-                        <td key={`${name}-rate`} className={r >= 90 ? "rate-good" : "rate-bad"}>
-                          {r.toFixed(1)}%
+                        <td key={`${name}-sales`}>
+                          {notCounted ? "셀인 미집계" : money(s) + (missing && name === "국내 합계" ? " *" : "")}
                         </td>,
+                        <td key={`${name}-rate`} className={notCounted ? "" : r >= 90 ? "rate-good" : "rate-bad"}>
+                          {notCounted ? "—" : `${r.toFixed(1)}%`}
+                        </td>,
+                        sellOut && <td key={`${name}-sellout`} className="sell-out-ref">{money(sellOut[i] || 0)}</td>,
                       ];
                     })}
                   </tr>
@@ -781,12 +797,18 @@ function Executive({
                     const tSum = (x.channelTargets!.targets[name] || []).reduce((a, v) => a + (v || 0), 0);
                     const sSum = (x.channelTargets!.sales[name] || []).reduce((a, v) => a + (v || 0), 0);
                     const rSum = tSum ? (sSum / tSum) * 100 : 0;
+                    const sellOut = x.channelTargets!.sellOut?.[name];
                     return [
                       <td key={`${name}-target-total`}>{money(tSum)}</td>,
                       <td key={`${name}-sales-total`}>{money(sSum)}</td>,
                       <td key={`${name}-rate-total`} className={rSum >= 90 ? "rate-good" : "rate-bad"}>
                         {rSum.toFixed(1)}%
                       </td>,
+                      sellOut && (
+                        <td key={`${name}-sellout-total`} className="sell-out-ref">
+                          {money(sellOut.reduce((a, v) => a + (v || 0), 0))}
+                        </td>
+                      ),
                     ];
                   })}
                 </tr>
@@ -1948,6 +1970,45 @@ const CHANNEL_COLORS = [
   "#8777d9", "#ff7452", "#36b37e", "#ffab00", "#6554c0",
   "#00c7e6", "#de350b",
 ];
+function ChannelTrendCard({ kr }: { kr?: DashboardData["kr"] }) {
+  const [basis, setBasis] = useState<"in" | "out">("in");
+  // 백엔드가 셀인 필드를 아직 안 보내주면 셀아웃만 보여준다.
+  const hasSellIn = Boolean(kr?.channelRevenueSellIn);
+  const sellIn = hasSellIn && basis === "in";
+  const missing = kr?.sellInMissing || [];
+  const base = channelTrendSeries(sellIn ? kr?.channelRevenueSellIn : kr?.channelRevenue);
+  // 셀인 미집계 월은 0원으로 떨어지지 않게 선을 끊는다.
+  const chart = base && sellIn
+    ? {
+        ...base,
+        datasets: base.datasets.map((ds) =>
+          ds.label === OLIVE_YOUNG_SELL_IN
+            ? { ...ds, data: ds.data.map((v, i) => (missing.includes(i + 1) ? NaN : v)) }
+            : ds,
+        ),
+      }
+    : base;
+  return (
+    <ChartCard
+      title="채널별 월별 매출 추이(매출액+배송비)"
+      series={chart}
+      kind="line"
+      caption={
+        sellIn
+          ? `올리브영·글아몰은 셀인, 나머지 채널은 일별매출 기준입니다.${missing.length ? ` 올리브영 셀인 미집계: ${missing.map((v) => `${v}월`).join(", ")}` : ""}`
+          : "모든 채널이 일별매출(셀아웃) 기준입니다."
+      }
+      actions={
+        hasSellIn && (
+          <div className="mini-tabs">
+            <button className={basis === "in" ? "active" : ""} onClick={() => setBasis("in")}>셀인</button>
+            <button className={basis === "out" ? "active" : ""} onClick={() => setBasis("out")}>셀아웃</button>
+          </div>
+        )
+      }
+    />
+  );
+}
 function channelTrendSeries(channelRevenue?: Record<string, number[]>): Series | undefined {
   if (!channelRevenue) return undefined;
   const names = Object.keys(channelRevenue)

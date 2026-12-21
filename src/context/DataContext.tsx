@@ -38,6 +38,7 @@ function normalize(bundle: DashboardApiBundle): DashboardData {
       monthlyJpKrw: rows(
         pick(t, "monthlyJpKrw", "jpMonthlySalesKrw", "jpSalesConvertedKrw"),
       ),
+      krSellInMissing: rows(pick(t, "krSellInMissing")),
       targets: rows(pick(t, "targets", "monthlyTargets", "totalTargets")),
       ordersKr: rows(pick(t, "ordersKr", "krMonthlyOrders")),
       ordersJp: rows(pick(t, "ordersJp", "jpMonthlyOrders")),
@@ -77,6 +78,8 @@ function normalize(bundle: DashboardApiBundle): DashboardData {
       funnel: pick(kf, "funnel", "funnelByMonth", "dailyKpi"),
       dailyProductQty: pick(ks, "krDailyProductQty") || {},
       channelRevenue: pick(kf, "channelRevenue"),
+      channelRevenueSellIn: pick(kf, "channelRevenueSellIn"),
+      sellInMissing: rows(pick(kf, "sellInMissing")),
       channelTargets: pick(kf, "channelTargets"),
     },
     product: {

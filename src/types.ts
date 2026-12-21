@@ -21,6 +21,7 @@ export type DashboardData = {
   exchangeRates?: Record<string, number>;
   total?: {
     monthlyKr: number[];
+    krSellInMissing?: number[];
     monthlyJpJpy: number[];
     monthlyJpKrw?: number[];
     targets: number[];
@@ -39,7 +40,14 @@ export type DashboardData = {
     funnel?: Record<string, number>[];
     dailyProductQty?: DailyLineQty;
     channelRevenue?: Record<string, number[]>;
-    channelTargets?: { platforms: string[]; targets: Record<string, number[]>; sales: Record<string, number[]> };
+    channelRevenueSellIn?: Record<string, number[]>;
+    sellInMissing?: number[];
+    channelTargets?: {
+      platforms: string[];
+      targets: Record<string, number[]>;
+      sales: Record<string, number[]>;
+      sellOut?: Record<string, number[]>;
+    };
   };
   global?: {
     platforms: string[];
