@@ -1102,15 +1102,7 @@ function getKrMonthlyClose_() {
   // 있어서 실제 데이터가 6행부터 시작함 (Apps Script 편집기에서 헤더 행
   // 위치를 직접 확인).
   const jpSection = sheet.getRange(6, 30, 12, 5).getDisplayValues(); // AD6:AH17 (1월~12월)
-  // "2. 국내 채널별 목표 대비 달성율" 섹션의 "국내 합계" 블록 · "목표 (100억)" 열(AM,
-  // 39번째 열) · 월별 데이터는 24행부터(1월) 시작. 예전엔 AI열(35번째, 시코르 채널의
-  // "목표" 열)을 읽고 있었는데, 이 시트가 담당자 손으로 매달 재구성되면서 실제 국내
-  // 합계 목표 열이 AM으로 밀렸고 AI는 비어 있어 krTargets가 사실상 항상 0이었음
-  // (Apps Script 편집기에서 직접 읽어 확인).
-  const targetColumn = sheet.getRange(24, 39, 12, 1).getDisplayValues();
-
   const impliedRate = [];
-  const krTargets = [];
   const monthlyJpQoo10Krw = []; // col31: 큐텐 매출액(KRW)
   const monthlyJpOtherKrw = []; // col34: 기타(JP) 매출액(KRW)
 
@@ -1120,7 +1112,6 @@ function getKrMonthlyClose_() {
     const jpKrw = toNumber_(jpRow[1]); // col31: 큐텐 매출액(KRW)
 
     impliedRate.push(jpJpy ? jpKrw / jpJpy : 0);
-    krTargets.push(toNumber_((targetColumn[i] || [])[0]));
     monthlyJpQoo10Krw.push(jpKrw);
     monthlyJpOtherKrw.push(toNumber_(jpRow[4])); // col34
   }
@@ -1145,7 +1136,9 @@ function getKrMonthlyClose_() {
   return {
     monthlyKr: monthlyKr,
     impliedRate: impliedRate,
-    krTargets: krTargets,
+    // 국내 월 목표는 전략 시트의 채널별 연초 목표 합
+    krTargets: Object.values(getStrategyData_().targets).reduce(
+      (sum, t) => sum.map((v, i) => v + t[i]), new Array(12).fill(0)),
     krUnits: krUnits,
     sellInMissing: getKrSellInMissingMonths_(sellIn, dailyChannels),
     monthlyJpQoo10Krw: monthlyJpQoo10Krw,
@@ -1153,49 +1146,64 @@ function getKrMonthlyClose_() {
   };
 }
 
-// "월마감" 시트 "2. 국내 채널별 목표 대비 달성율" 섹션(row24~35, 1월~12월)의
-// 채널별 목표 열 위치(1-indexed) - 목표는 이 섹션에만 있어서 여기서 읽는다.
-// revenueKey는 getKoreaFunnelData()의 channelRevenueSellIn(= "채널별 월별 매출
-// 추이" 차트의 셀인 보기와 같은 객체)의 키로, 실매출은 거기서 가져와 맞춘다. 글아몰/
-// 올리브영은 목표와 실매출 모두 셀인 기준이다(KR_SELL_IN_CHANNELS_).
-// "기타 채널"은 목표가 없어 targetCol을 0으로 둠.
+// KR 채널별 목표/실매출 표의 행. planLabel은 전략 시트 "26년 매출 목표" 탭의
+// 채널(B열) 이름이고, 연초 목표가 없는 채널은 비워 둔다. revenueKey는
+// getKoreaFunnelData()의 channelRevenueSellIn 키다.
 var KR_CHANNEL_TARGET_COLS_ = [
-  { name: "자사몰(cafe24)", targetCol: 2, revenueKey: "자사몰(cafe24)" },
-  { name: "네이버 스마트스토어", targetCol: 6, revenueKey: "네이버 스마트스토어" },
-  { name: "29CM", targetCol: 10, revenueKey: "29CM" },
-  { name: "카카오 선물하기", targetCol: 14, revenueKey: "카카오 선물하기" },
-  { name: "글아몰(SELL-IN)", targetCol: 18, revenueKey: "글아몰(SELL-IN)" },
-  { name: "아모레 (성수/부산/용산)", targetCol: 22, revenueKey: "아모레 (성수/부산/용산)" },
-  { name: "올리브영(SELL-IN)", targetCol: 26, revenueKey: "올리브영(SELL-IN)" },
-  { name: "CJ ENM", targetCol: 30, revenueKey: "CJ ENM" },
-  { name: "시코르", targetCol: 34, revenueKey: "시코르" },
-  { name: "기타", targetCol: 0, revenueKey: "기타" }
+  { name: "자사몰(cafe24)", planLabel: "자사몰", revenueKey: "자사몰(cafe24)" },
+  { name: "네이버 스마트스토어", planLabel: "네이버 스마트스토어", revenueKey: "네이버 스마트스토어" },
+  { name: "29CM", planLabel: "29CM", revenueKey: "29CM" },
+  { name: "카카오 선물하기", planLabel: "카카오 선물하기", revenueKey: "카카오 선물하기" },
+  { name: "글아몰(SELL-IN)", planLabel: "글로벌 아모레몰(Sell in)", revenueKey: "글아몰(SELL-IN)" },
+  { name: "아모레 (성수/부산/용산)", planLabel: "아모레 (성수/부산/용산)", revenueKey: "아모레 (성수/부산/용산)" },
+  { name: "올리브영(SELL-IN)", planLabel: "올리브영", revenueKey: "올리브영(SELL-IN)" },
+  { name: "CJ ENM", planLabel: "CJ 온스타일", revenueKey: "CJ ENM" },
+  { name: "시코르", planLabel: "", revenueKey: "시코르" },
+  { name: "기타", planLabel: "", revenueKey: "기타" }
 ];
 
 // 매출을 셀인 기준으로 보여주는 채널. dailyKey는 "일별매출" 시트의 셀아웃
-// 채널명, salesCol은 "월마감" 섹션 2의 셀인 매출액 열(1-indexed). salesCol이
-// 없는 올리브영은 전략 시트에서 읽는다(getOliveYoungSellIn_).
+// 채널명, planLabel은 전략 시트의 채널 이름(getStrategyRow_).
 var KR_SELL_IN_CHANNELS_ = [
-  { name: "글아몰(SELL-IN)", dailyKey: "글아몰", salesCol: 19 },
-  { name: "올리브영(SELL-IN)", dailyKey: "올리브영\n(SELL-OUT)" }
+  { name: "글아몰(SELL-IN)", dailyKey: "글아몰", planLabel: "글로벌 아모레몰(Sell in)" },
+  { name: "올리브영(SELL-IN)", dailyKey: "올리브영\n(SELL-OUT)", planLabel: "올리브영" }
 ];
 
 const STRATEGY_SPREADSHEET_ID = "1_B7NQDdQdmaEyT-DFObDj9hMkwjHuqDulIq9UD034SA";
-let _oliveYoungSellInCache_ = null;
+let _strategyCache_ = null;
+
+/** 전략 시트 탭에서 채널 한 행의 12개월 값을 읽습니다. 채널명은 B열, 올리브영만 A열로 찾습니다. */
+function getStrategyRow_(values, label) {
+  const header = values.find(row => String(row[0]).trim() === "구분");
+  const row = values.find(r => label === "올리브영"
+    ? String(r[0]).indexOf("올리브영") !== -1 && String(r[1]).indexOf("셀인") !== -1
+    : String(r[1]).trim() === label);
+  if (!header || !row) throw new Error("전략 시트에서 '" + label + "' 행을 찾지 못했습니다.");
+  const monthly = [];
+  for (let m = 1; m <= 12; m++) {
+    const col = header.findIndex(h => String(h).trim() === m + "월");
+    if (col === -1) throw new Error("전략 시트에서 " + m + "월 열을 찾지 못했습니다.");
+    monthly.push(Number(row[col]) || 0);
+  }
+  return monthly;
+}
 
 /**
- * "전략) 목표 & 손익 & 채널" 시트의 "26년 매출 목표 달성 현황_VER.N(yymmdd)" 탭에서
- * 올리브영 셀인(VAT 제외) 12개월치를 읽습니다. 매달 새 버전 탭이 추가되므로
- * 숨기지 않은 탭 중 날짜가 가장 최근인 것을 씁니다.
- * 이 행에는 마감 전 달의 예상치도 섞여 있어서(예: 650,000,000), 아직 끝나지 않은
- * 달과 1천만 원 단위로 떨어지는 값은 실적으로 보지 않고 0(미집계)으로 둡니다.
+ * "전략) 목표 & 손익 & 채널" 시트에서 국내 셀인 실적과 연초 목표(VAT 제외)를 읽습니다.
+ * - 셀인: "26년 매출 목표 달성 현황_VER.N(yymmdd)" 탭. 매달 새 버전 탭이 추가되므로
+ *   숨기지 않은 탭 중 날짜가 가장 최근인 것을 씁니다. 마감 전 달의 예상치도 섞여
+ *   있어서(예: 650,000,000), 아직 끝나지 않은 달과 1천만 원 단위로 떨어지는 값은
+ *   실적으로 보지 않고 0(미집계)으로 둡니다.
+ * - 목표: "26년 매출 목표" 탭. "월마감"의 목표 칸은 마감된 달에 실적이 들어가 있어
+ *   달성률이 항상 100%가 되므로 쓰지 않습니다.
  */
-function getOliveYoungSellIn_() {
-  if (_oliveYoungSellInCache_) return _oliveYoungSellInCache_;
+function getStrategyData_() {
+  if (_strategyCache_) return _strategyCache_;
 
+  const ss = SpreadsheetApp.openById(STRATEGY_SPREADSHEET_ID);
   let sheet = null;
   let latest = "";
-  SpreadsheetApp.openById(STRATEGY_SPREADSHEET_ID).getSheets().forEach(s => {
+  ss.getSheets().forEach(s => {
     const match = s.getName().match(/^26년 매출 목표 달성 현황_VER\.\d+\((\d{6})/);
     if (match && !s.isSheetHidden() && match[1] > latest) {
       latest = match[1];
@@ -1204,33 +1212,29 @@ function getOliveYoungSellIn_() {
   });
   if (!sheet) throw new Error("전략 시트에서 '26년 매출 목표 달성 현황' 탭을 찾지 못했습니다.");
 
-  const values = sheet.getRange(1, 1, 30, 20).getValues();
-  const header = values.find(row => String(row[0]).trim() === "구분");
-  const row = values.find(r => String(r[0]).indexOf("올리브영") !== -1 && String(r[1]).indexOf("셀인") !== -1);
-  if (!header || !row) throw new Error("전략 시트에서 올리브영 셀인 행을 찾지 못했습니다.");
-
+  const actuals = sheet.getRange(1, 1, 30, 20).getValues();
   const now = Utilities.formatDate(new Date(), "Asia/Seoul", "yyyyMM");
-  const monthly = [];
-  for (let m = 1; m <= 12; m++) {
-    const value = Number(row[header.findIndex(h => String(h).trim() === m + "월")]) || 0;
-    const closed = "2026" + ("0" + m).slice(-2) < now;
-    monthly.push(closed && value % 10000000 !== 0 ? Math.round(value) : 0);
-  }
-  _oliveYoungSellInCache_ = { monthly: monthly, tab: sheet.getName(), gid: sheet.getSheetId() };
-  return _oliveYoungSellInCache_;
+  const sellIn = {};
+  KR_SELL_IN_CHANNELS_.forEach(c => {
+    sellIn[c.name] = getStrategyRow_(actuals, c.planLabel).map((value, i) => {
+      const closed = "2026" + ("0" + (i + 1)).slice(-2) < now;
+      return closed && value % 10000000 !== 0 ? Math.round(value) : 0;
+    });
+  });
+
+  const plan = requireSheet_(ss, "26년 매출 목표").getRange(1, 1, 30, 20).getValues();
+  const targets = {};
+  KR_CHANNEL_TARGET_COLS_.forEach(c => {
+    targets[c.name] = c.planLabel ? getStrategyRow_(plan, c.planLabel) : new Array(12).fill(0);
+  });
+
+  _strategyCache_ = { sellIn: sellIn, targets: targets, tab: sheet.getName(), gid: sheet.getSheetId() };
+  return _strategyCache_;
 }
 
 /** 셀인 채널의 월별 매출액({채널명: [1월, ..., 12월]})을 읽습니다. */
 function getKrSellInByMonth_() {
-  const sheet = requireSheet_(getKrSpreadsheet_(), "월마감");
-  const raw = sheet.getRange(24, 1, 12, 41).getDisplayValues();
-  const result = {};
-  KR_SELL_IN_CHANNELS_.forEach(c => {
-    result[c.name] = c.salesCol
-      ? raw.map(row => toNumber_(row[c.salesCol - 1]))
-      : getOliveYoungSellIn_().monthly;
-  });
-  return result;
+  return getStrategyData_().sellIn;
 }
 
 /**
@@ -1246,18 +1250,15 @@ function getKrSellInMissingMonths_(sellIn, dailyChannels) {
 }
 
 /**
- * KR Executive의 "플랫폼별 목표매출 · 실매출" 상세 표용. 목표는 "월마감"의
- * "2. 국내 채널별 목표 대비 달성율" 섹션(목표가 있는 유일한 곳)에서 읽고,
+ * KR Executive의 "플랫폼별 목표매출 · 실매출" 상세 표용. 목표는 전략 시트의
+ * "26년 매출 목표" 탭(연초 목표)에서 읽고,
  * 실매출은 getKoreaFunnelData()의 channelRevenueSellIn을 그대로 받아 "채널별
  * 월별 매출 추이" 차트의 셀인 보기와 숫자가 어긋나지 않게 합니다. "국내 합계"는 위 채널들의 목표/실매출 합.
  * GLOBAL Executive의 getGlobalPlatformData와 같은 {platforms, targets,
  * sales} 모양으로 반환해 같은 표 컴포넌트를 재사용합니다.
  */
 function getKrChannelTargetsByMonth_(channelRevenue) {
-  const ss = getKrSpreadsheet_();
-  const sheet = requireSheet_(ss, "월마감");
-  const raw = sheet.getRange(24, 1, 12, 41).getDisplayValues(); // 1월~12월, A~AO
-
+  const planTargets = getStrategyData_().targets;
   const platforms = KR_CHANNEL_TARGET_COLS_.map(c => c.name).concat(["국내 합계"]);
   const targets = {};
   const sales = {};
@@ -1265,7 +1266,7 @@ function getKrChannelTargetsByMonth_(channelRevenue) {
   const totalSales = new Array(12).fill(0);
 
   KR_CHANNEL_TARGET_COLS_.forEach(c => {
-    const t = raw.map(row => c.targetCol ? toNumber_(row[c.targetCol - 1]) : 0);
+    const t = planTargets[c.name];
     const s = (channelRevenue && channelRevenue[c.revenueKey]) || new Array(12).fill(0);
     targets[c.name] = t;
     sales[c.name] = s;
@@ -1856,7 +1857,8 @@ function getKoreaFunnelData(month) {
   });
   const channelTargets = getKrChannelTargetsByMonth_(channelRevenueSellIn);
   channelTargets.sellOut = sellOut;
-  channelTargets.sellInSource = { tab: getOliveYoungSellIn_().tab, gid: getOliveYoungSellIn_().gid };
+  channelTargets.sellInSource = { tab: getStrategyData_().tab, gid: getStrategyData_().gid };
+  channelTargets.targetSource = "26년 매출 목표";
 
   return {
     month: month,
@@ -2226,7 +2228,7 @@ function serveDashboardApi_(e) {
 
   try {
     var cache = CacheService.getScriptCache();
-    var cacheKey = "dashboard-api-v32:" + api + ":" + month;
+    var cacheKey = "dashboard-api-v33:" + api + ":" + month;
     var skipCache = String(e.parameter.force || "") === "1";
     var cached = skipCache ? null : cache.get(cacheKey);
 
